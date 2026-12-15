@@ -348,12 +348,12 @@ export async function search(q) {
   return res;
 }
 
-async function infoFor(vod) {
+async function infoFor(vod, audio) {
   const st = await boot();
   const ts = String(Date.now());
   const sg = md5hex(SIGNKEY + st.id + vod + ts).toUpperCase();
   return await call("/api/vod/info_new",
-    { vod_id: vod, audio_type: "1", sign: sg, cur_time: ts }, st);
+    { vod_id: vod, audio_type: audio || "1", sign: sg, cur_time: ts }, st);
 }
 
 export async function episodes(ref) {
@@ -382,6 +382,37 @@ function pickOf(r2, idx) {
   return col.find((x) => x && x.is_selected === 1) || col[0] || {};
 }
 
+
+/* diagnóstico de audio: qué versiones de idioma ofrece el servidor */
+function resumen(o, depth) {
+  if (!o || typeof o !== "object" || depth > 3) return "";
+  const out = [];
+  for (const k of Object.keys(o)) {
+    const v = o[k];
+    if (/audio|lang|dub|track|sound|voice/i.test(k))
+      out.push(k + "=" + JSON.stringify(v).slice(0, 160));
+    else if (v && typeof v === "object") {
+      const r = resumen(v, depth + 1);
+      if (r) out.push(k + "{" + r + "}");
+    }
+  }
+  return out.join(" ");
+}
+async function logAudio(vod, r2, idx) {
+  try {
+    kino.log("audio base: " + (resumen(r2, 0) || "(sin campos de audio)"));
+    kino.log("info claves: " + Object.keys(r2 || {}).join(","));
+    for (const t of ["2", "3"]) {
+      try {
+        const x = await infoFor(vod, t);
+        const p = pickOf(x, idx);
+        const u = p.vod_url || findUrl(x);
+        kino.log("audio_type=" + t + " url=" + (u ? String(u).slice(0, 60) : "(vacío)") + " " + (resumen(x, 0) || ""));
+      } catch (e) { kino.log("audio_type=" + t + " error " + String((e && (e.message || e.code)) || e)); }
+    }
+  } catch (e) {}
+}
+
 export async function resolve(ref) {
   CUR = await L();
   if (ref.startsWith("s:")) {
@@ -407,6 +438,7 @@ export async function resolve(ref) {
     vod = ref.slice(2);
   }
   const r2 = await infoFor(vod);
+  await logAudio(vod, r2, idx);
   const pick = pickOf(r2, idx);
   const u = pick.vod_url || findUrl(r2);
   if (!u) throw kino.error("unavailable", CUR.noLink);
