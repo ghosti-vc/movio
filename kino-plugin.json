@@ -1,7 +1,7 @@
 {
   "id": "movievn",
   "name": "Movio",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "apiVersion": 13,
   "icon": "moviu.png",
   "entry": "plugin.js",
@@ -56,6 +56,23 @@
         {
           "value": "vi",
           "label": "Tiếng Việt"
+        }
+      ]
+    },
+    {
+      "key": "audio",
+      "label": "Audio",
+      "labelEn": "Audio",
+      "type": "select",
+      "default": "dub",
+      "options": [
+        {
+          "value": "dub",
+          "label": "Doblaje (si existe)"
+        },
+        {
+          "value": "sub",
+          "label": "Original con subtítulos"
         }
       ]
     }
