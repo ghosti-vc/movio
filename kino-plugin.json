@@ -1,19 +1,63 @@
-
 {
   "id": "movievn",
   "name": "Movio",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "apiVersion": 13,
   "icon": "moviu.png",
   "entry": "plugin.js",
   "description": "Películas, series y cortos de MovieVN, con textos en español.",
   "hosts": [
     "movievn.z3azky.com",
-    "79e25.j5t2n.com", "79e2b.j5t2n.com", "79e2c.j5t2n.com",
-    "79db2.j5t2n.com", "79db3.j5t2n.com",
-    "79db5.j5t2n.com", "79db6.j5t2n.com"
+    "79e25.j5t2n.com",
+    "79e2b.j5t2n.com",
+    "79e2c.j5t2n.com",
+    "79db2.j5t2n.com",
+    "79db3.j5t2n.com",
+    "79db5.j5t2n.com",
+    "79db6.j5t2n.com"
   ],
   "streamHosts": "any",
   "fetchHosts": "any",
-  "capabilities": ["search", "home", "browse", "episodes", "resolve", "byteSource"]
+  "capabilities": [
+    "search",
+    "home",
+    "browse",
+    "episodes",
+    "resolve",
+    "byteSource"
+  ],
+  "secrets": {
+    "clave": {
+      "seal": "kino-sealed:v1:ApS1rkTvP7xiegfjlSq-vYVxPiaQQz_Jrn-wRpQbdyVMpqvJze4-vTFl1kWl_fG1hBG9HJhXpi-B_9GxA_LqxuwI_obw4jNR5kR6eZxhHwgDNzAYJQzgD66FEgk",
+      "use": "cipher-key",
+      "encoding": "hex"
+    }
+  },
+  "settings": [
+    {
+      "key": "idioma",
+      "label": "Idioma",
+      "labelEn": "Language",
+      "type": "select",
+      "default": "es",
+      "options": [
+        {
+          "value": "es",
+          "label": "Español (América Latina)"
+        },
+        {
+          "value": "es-ES",
+          "label": "Español (España)"
+        },
+        {
+          "value": "en",
+          "label": "English"
+        },
+        {
+          "value": "vi",
+          "label": "Tiếng Việt"
+        }
+      ]
+    }
+  ]
 }
