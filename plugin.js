@@ -1,7 +1,6 @@
 
 const BASE = "https://movievn.z3azky.com";
 const SALT = "47Q8tBqO4YqrMHf4";
-const KEY = "0123456789123456";
 const IV = "2015030120123456";
 const BADCI = "00b5f05c40b4f1d91dbc9b3fd8a059ef";
 const SIGNKEY = "Zox882LYjEn4Rqpa";
@@ -18,6 +17,18 @@ async function device() {
     await kino.storage.set("dev", JSON.stringify(d));
   }
   return d;
+}
+
+const LANGS = {
+  es: { api: "es", corto: "Cortos", sin: "Sin título", ep: "Episodio", noLink: "MovieVN no entregó el enlace" },
+  "es-ES": { api: "es_ES", fallback: "es", corto: "Cortos", sin: "Sin título", ep: "Episodio", noLink: "MovieVN no entregó el enlace" },
+  en: { api: "en", corto: "Shorts", sin: "Untitled", ep: "Episode", noLink: "MovieVN did not return the link" },
+  vi: { api: "vi", corto: "Phim ngắn", sin: "Không có tên", ep: "Tập", noLink: "MovieVN không trả về liên kết" }
+};
+async function L() {
+  let k = "es";
+  try { k = String(await kino.config.get("idioma") || "es"); } catch (e) {}
+  return LANGS[k] ? LANGS[k] : LANGS.es;
 }
 
 const form = (o) => Object.keys(o)
@@ -48,14 +59,16 @@ function dec(b64s) {
   let s = String(b64s).trim();
   while (s.length % 4) s += "=";
   return kino.crypto.decrypt("aes-128-cbc", {
-    data: s, key: KEY, iv: IV,
-    keyEncoding: "utf8", ivEncoding: "utf8",
+    data: s, key: kino.secret("clave"), iv: IV,
+    ivEncoding: "utf8",
     inputEncoding: "base64", outputEncoding: "utf8"
   });
 }
 
-async function call(path, params, st) {
+async function call(path, params, st, forceLang) {
   const d = st || await device();
+  const lg = await L();
+  const apiLang = forceLang || lg.api;
   const now = String(Date.now());
   const sign = kino.crypto.hash("md5", SALT + d.id + now,
     { outputEncoding: "hex" }).toUpperCase();
@@ -63,7 +76,7 @@ async function call(path, params, st) {
     "app_id": "movievn", "package_name": "com.movievn.cinevi",
     "version": "40000", "sys_platform": "2", "device_id": d.id,
     "cur_time": now, "sign": sign, "channel_code": "movievn_1006",
-    "app_language": "es", "is_language": "1", "is_vvv": "1",
+    "app_language": apiLang, "is_language": "1", "is_vvv": "1",
     "is_display": "1", "en_al": "1", ...(d.token ? { token: d.token } : {}),
     "mob_mfr": "samsung", "mobmodel": "SM-G991B", "sysrelease": "13",
     "androidid": d.androidid, "gaid": d.gaid,
@@ -72,12 +85,21 @@ async function call(path, params, st) {
   if (!d.token) delete h.token;
   const r = await kino.fetch(BASE + path, { method: "POST", headers: h, body: form(params) });
   if (r.status === 429) throw kino.error("rate_limited", "demasiadas peticiones");
-  if (!r.ok) throw kino.error("unavailable", "MovieVN respondió " + r.status);
+  if (!r.ok) {
+    if (lg.fallback && !forceLang) return call(path, params, st, lg.fallback);
+    throw kino.error("unavailable", "MovieVN respondió " + r.status);
+  }
   const raw = await r.text();
   let j;
   try { j = JSON.parse(dec(raw)); }
-  catch (e) { throw kino.error("unavailable", String(raw).slice(0, 80)); }
-  if (j.code !== 10000) throw kino.error("unavailable", j.message || "error");
+  catch (e) {
+    if (lg.fallback && !forceLang) return call(path, params, st, lg.fallback);
+    throw kino.error("unavailable", String(raw).slice(0, 80));
+  }
+  if (j.code !== 10000) {
+    if (lg.fallback && !forceLang) return call(path, params, st, lg.fallback);
+    throw kino.error("unavailable", j.message || "error");
+  }
   return j.result;
 }
 
@@ -176,13 +198,14 @@ export async function read(a, b, c) {
 
 /* ---------- catálogo ---------- */
 
+let CUR = LANGS.es;
 function item(v, short) {
   const id = String(v.vod_id || v.id);
   const serie = Number(v.type_pid) === 2 || Number(v.vod_total) > 1;
   return {
     id: short ? "s" + id : id,
     ref: (short ? "s:" : "v:") + id,
-    title: String(v.vod_name || "Sin título").trim(),
+    title: String(v.vod_name || CUR.sin).trim(),
     kind: serie && !short ? "series" : "movie",
     overview: String(v.vod_blurb || "").trim() || undefined,
     year: v.vod_year ? String(v.vod_year) : undefined,
@@ -228,6 +251,7 @@ function findUrl(o) {
 }
 
 export async function home() {
+  CUR = await L();
   await boot();
   const chans = await call("/api/channel/get_list", {});
   const rows = [];
@@ -245,11 +269,12 @@ export async function home() {
   }
   const cortos = await call("/api/vod_short/list", {});
   const cs = cortos.map((x) => item(x, true)).filter((x) => x.title);
-  if (cs.length) rows.push({ id: "cortos", title: "Cortos", ref: "shorts", items: cs.slice(0, 24), genre: "otros" });
+  if (cs.length) rows.push({ id: "cortos", title: CUR.corto, ref: "shorts", items: cs.slice(0, 24), genre: "otros" });
   return rows;
 }
 
 export async function browse(ref, cursor) {
+  CUR = await L();
   await boot();
   if (ref === "shorts") {
     const l = await call("/api/vod_short/list", {});
@@ -265,6 +290,7 @@ export async function browse(ref, cursor) {
 }
 
 export async function search(q) {
+  CUR = await L();
   await boot();
   const l = await call("/api/search/result", { kw: q.q, pn: "1" });
   return (l || []).map((x) => item(x, false)).filter((x) => x.title);
@@ -279,6 +305,7 @@ async function infoFor(vod) {
 }
 
 export async function episodes(ref) {
+  CUR = await L();
   const vod = ref.slice(2);
   const r2 = await infoFor(vod);
   const col = (r2 && r2.vod_collection) || [];
@@ -286,7 +313,7 @@ export async function episodes(ref) {
     const n = Number(x.collection) || 0;
     return {
       season: 1, number: n, ref: "e:" + vod + ":" + n,
-      title: String(x.title || ("Episodio " + n)).trim(),
+      title: String(x.title || (CUR.ep + " " + n)).trim(),
       runtimeMinutes: x.vod_duration ? Math.round(Number(x.vod_duration) / 60) : undefined
     };
   }).filter((x) => x.number > 0).slice(0, 5000);
@@ -303,6 +330,7 @@ function pickOf(r2, idx) {
 }
 
 export async function resolve(ref) {
+  CUR = await L();
   if (ref.startsWith("s:")) {
     const id = ref.slice(2);
     const l = await call("/api/vod_short/list", {});
@@ -328,7 +356,7 @@ export async function resolve(ref) {
   const r2 = await infoFor(vod);
   const pick = pickOf(r2, idx);
   const u = pick.vod_url || findUrl(r2);
-  if (!u) throw kino.error("unavailable", "MovieVN no entregó el enlace");
+  if (!u) throw kino.error("unavailable", CUR.noLink);
   let raw = u;
   if (!/^https?:\/\//.test(raw)) { try { raw = dec(raw); } catch (e) {} }
   const su = splitUrl(raw);
