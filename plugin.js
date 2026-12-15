@@ -28,7 +28,8 @@ const LANGS = {
 async function L() {
   let k = "es";
   try { k = String(await kino.config.get("idioma") || "es"); } catch (e) {}
-  return LANGS[k] ? LANGS[k] : LANGS.es;
+  const o = LANGS[k] ? LANGS[k] : LANGS.es;
+  return { ...o, key: LANGS[k] ? k : "es" };
 }
 
 const form = (o) => Object.keys(o)
@@ -216,6 +217,51 @@ function item(v, short) {
   };
 }
 
+/* ---------- títulos en español (TMDB) ---------- */
+const TMDBC = new Map();
+const TLANG = { es: "es-MX", "es-ES": "es-ES", en: "en-US" };
+async function conTope(p, ms) {
+  return Promise.race([p, kino.sleep(ms).then(() => null)]);
+}
+async function latino1(it, tl) {
+  if (!it || !it.title || it.id.charAt(0) === "s") return;
+  const key = tl + "|" + it.title + "|" + (it.year || "");
+  let r = TMDBC.get(key);
+  if (r === undefined) {
+    r = null;
+    try {
+      const j = await conTope(kino.tmdb("/search/multi",
+        { query: it.title, language: tl, page: 1, include_adult: "false" }), 4000);
+      const lista = ((j && j.results) || []).filter((x) => x &&
+        (x.media_type === "movie" || x.media_type === "tv"));
+      for (const x of lista.slice(0, 5)) {
+        const y = String(x.release_date || x.first_air_date || "").slice(0, 4);
+        if (it.year && y && Math.abs(Number(y) - Number(it.year)) > 1) continue;
+        if (it.kind === "series" && x.media_type !== "tv") continue;
+        r = x; break;
+      }
+    } catch (e) {}
+    TMDBC.set(key, r);
+    if (TMDBC.size > 600) TMDBC.delete(TMDBC.keys().next().value);
+  }
+  if (!r) return;
+  const t = r.title || r.name;
+  if (t) it.title = t;
+  if (r.overview) it.overview = r.overview;
+  if (r.poster_path) it.poster = "https://image.tmdb.org/t/p/w342" + r.poster_path;
+}
+async function latinizar(items) {
+  const lg = await L();
+  const tl = TLANG[lg.key];
+  if (!tl || typeof kino.tmdb !== "function") return items;
+  const cola = items.slice();
+  const obreros = Array.from({ length: 8 }, async () => {
+    while (cola.length) await latino1(cola.shift(), tl);
+  });
+  await Promise.all(obreros);
+  return items;
+}
+
 function walk(node, out) {
   if (Array.isArray(node)) return node.forEach((x) => walk(x, out));
   if (node && typeof node === "object") {
@@ -267,6 +313,9 @@ export async function home() {
       genre: g === 2 ? "series" : g === 4 ? "anime" : g === 1 ? "peliculas" : "otros"
     });
   }
+  const todos = [];
+  rows.forEach((r) => { r.items = r.items.slice(0, 18); r.items.forEach((x) => todos.push(x)); });
+  await latinizar(todos);
   const cortos = await call("/api/vod_short/list", {});
   const cs = cortos.map((x) => item(x, true)).filter((x) => x.title);
   if (cs.length) rows.push({ id: "cortos", title: CUR.corto, ref: "shorts", items: cs.slice(0, 24), genre: "otros" });
@@ -284,6 +333,7 @@ export async function browse(ref, cursor) {
     const mods = await call("/api/channel/get_info", { channel_id: ref.slice(2) });
     const out = [];
     collect(mods, out);
+    await latinizar(out);
     return { items: out };
   }
   return { items: [] };
@@ -293,7 +343,9 @@ export async function search(q) {
   CUR = await L();
   await boot();
   const l = await call("/api/search/result", { kw: q.q, pn: "1" });
-  return (l || []).map((x) => item(x, false)).filter((x) => x.title);
+  const res = (l || []).map((x) => item(x, false)).filter((x) => x.title);
+  await latinizar(res);
+  return res;
 }
 
 async function infoFor(vod) {
@@ -313,7 +365,8 @@ export async function episodes(ref) {
     const n = Number(x.collection) || 0;
     return {
       season: 1, number: n, ref: "e:" + vod + ":" + n,
-      title: String(x.title || (CUR.ep + " " + n)).trim(),
+      title: (!x.title || /^(t[aậ]p|episod\w*|ep\.?|\u7b2c)\s*\d+/i.test(String(x.title).trim()) || !/^[\u0000-\u024F\s]+$/.test(String(x.title)))
+        ? CUR.ep + " " + n : String(x.title).trim(),
       runtimeMinutes: x.vod_duration ? Math.round(Number(x.vod_duration) / 60) : undefined
     };
   }).filter((x) => x.number > 0).slice(0, 5000);
