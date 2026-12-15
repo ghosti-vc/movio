@@ -1,7 +1,7 @@
 {
   "id": "movievn",
   "name": "Movio",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "apiVersion": 13,
   "icon": "moviu.png",
   "entry": "plugin.js",
