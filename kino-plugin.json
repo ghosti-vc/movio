@@ -4,6 +4,7 @@
   "name": "MovieVN",
   "version": "1.4.0",
   "apiVersion": 13,
+  "icon": "moviu.png",
   "entry": "plugin.js",
   "description": "Películas, series y cortos de MovieVN, con textos en español.",
   "hosts": [
